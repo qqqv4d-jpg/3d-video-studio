@@ -90,37 +90,77 @@ const displayTexture=texture((g,w,h)=>{
   g.fillStyle='#101e23';g.fillRect(0,0,w,h);g.fillStyle='#78f1cc';g.textAlign='center';g.textBaseline='middle';
   g.font='bold 59px monospace';g.fillText('0:30',w/2,h/2+2);
 },224,101);
-const crustTexture=texture((g,w,h)=>{
-  const random=rng(56);
-  g.fillStyle='#be7938';g.fillRect(0,0,w,h);
-  for(let i=0;i<5200;i++){
-    const x=random()*w,y=random()*h,s=random()*4+.45;
-    g.fillStyle=random()>.48?'#ffd18d63':'#63341360';
-    g.beginPath();g.ellipse(x,y,s,s*(.33+random()*.72),random()*7,0,7);g.fill();
+// Fractal color and height details are baked into textures so close-ups keep
+// their surface grain without evaluating noise on every rendered frame.
+function surfaceTexture(seed,size,colors,scale,finish){
+  return texture((g,w,h)=>{
+    const random=rng(seed);
+    const lattice=Array.from({length:128*128},()=>random());
+    function grain(x,y){
+      const ix=Math.floor(x),iy=Math.floor(y);
+      const u=x-ix,v=y-iy;
+      const a=u*u*(3-2*u),b=v*v*(3-2*v);
+      const at=(i,j)=>lattice[(j&127)*128+(i&127)];
+      return lerp(lerp(at(ix,iy),at(ix+1,iy),a),lerp(at(ix,iy+1),at(ix+1,iy+1),a),b);
+    }
+    const im=g.createImageData(w,h);
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const u=x/w*scale,v=y/h*scale,at=(y*w+x)*4;
+      const noise=.49*grain(u,v)+.27*grain(u*3.1,v*3.1)+.15*grain(u*8.2,v*8.2)+.09*random();
+      const f=clamp((noise-.18)*1.62);
+      const mid=f<.5?0:1, k=f<.5?f*2:(f-.5)*2;
+      for(let j=0;j<3;j++)im.data[at+j]=lerp(colors[mid][j],colors[mid+1][j],k);
+      im.data[at+3]=255;
+    }
+    g.putImageData(im,0,0);
+    finish(g,w,h,random);
+  },size);
+}
+const crustTexture=surfaceTexture(56,1024,[[103,47,19],[186,111,51],[251,193,109]],14,(g,w,h,r)=>{
+  for(let i=0;i<3200;i++){
+    const x=r()*w,y=r()*h,a=.45+r()*5.5;
+    g.fillStyle=i%4?'#6a371733':'#f9d49675';
+    g.beginPath();g.ellipse(x,y,a,a*(.35+r()*.55),r()*6.28,0,7);g.fill();
   }
-},768,512);
-const cheeseTexture=texture((g,w,h)=>{
-  const r=rng(368);g.fillStyle='#ffd878';g.fillRect(0,0,w,h);
-  for(let i=0;i<900;i++){
-    const x=r()*w,y=r()*h,size=1+r()*10;
-    g.fillStyle=i%8===0?'#802d1677':i%3===0?'#f68c2c61':'#fff0ad75';
-    g.beginPath();g.ellipse(x,y,size,size*(.21+r()*.70),r()*7,0,7);g.fill();
+});
+const cheeseTexture=surfaceTexture(368,1024,[[156,77,29],[243,186,83],[255,238,167]],9,(g,w,h,r)=>{
+  for(let i=0;i<400;i++){
+    const x=r()*w,y=r()*h,rx=2+r()*22,ry=rx*(.25+r()*.7),a=r()*6.28;
+    const darker=i%5===0,fade=g.createRadialGradient(0,0,0,0,0,1);
+    fade.addColorStop(0,darker?'#77340ac8':'#fff4bc8e');
+    fade.addColorStop(.58,darker?'#b5611499':'#ffe98759');
+    fade.addColorStop(1,darker?'#cb790000':'#ffe98700');
+    g.save();g.translate(x,y);g.rotate(a);g.scale(rx,ry);
+    g.fillStyle=fade;g.fillRect(-1,-1,2,2);g.restore();
   }
-},512);
-const pepperoniTexture=texture((g,w,h)=>{
-  const r=rng(42);g.fillStyle='#b74126';g.fillRect(0,0,w,h);
-  for(let i=0;i<600;i++){
-    const x=r()*w,y=r()*h,k=.6+r()*3.5;
-    g.fillStyle=i%5===0?'#ffbf8f9a':i%3===0?'#7423179a':'#d36235b0';
+});
+const pepperoniTexture=surfaceTexture(42,512,[[82,25,11],[161,56,35],[215,104,75]],11,(g,w,h,r)=>{
+  for(let i=0;i<1500;i++){
+    const x=r()*w,y=r()*h,k=.6+r()*3.9;
+    g.fillStyle=i%5===0?'#ffd69bb0':i%3===0?'#4b180c90':'#c96f49ad';
     g.beginPath();g.ellipse(x,y,k,k*(.40+r()*.6),r()*7,0,7);g.fill();
   }
-},256);
-const crust=mat(0xffc284,.70,0,{map:crustTexture,bumpMap:crustTexture,bumpScale:.041});
-const cheese=mat(0xffd77b,.42,0,{map:cheeseTexture,bumpMap:cheeseTexture,bumpScale:.021});
-const sauce=mat(0xbc391a,.54);
-const pep=mat(0xee703e,.39,0,{map:pepperoniTexture,bumpMap:pepperoniTexture,bumpScale:.015});
-const pepperoniEdge=mat(0x9a2c15,.48,.015);
-const cheeseBrown=mat(0xb86723,.51);
+  const cookedEdge=g.createRadialGradient(w/2,h/2,w*.35,w/2,h/2,w*.49);
+  cookedEdge.addColorStop(0,'#2d100700');cookedEdge.addColorStop(1,'#481c0ba4');
+  g.fillStyle=cookedEdge;g.fillRect(0,0,w,h);
+});
+const crust=mat(0xe4b28b,.78,0,{map:crustTexture,bumpMap:crustTexture,bumpScale:.039});
+const cheese=mat(0xffefd6,.57,0,{map:cheeseTexture,bumpMap:cheeseTexture,bumpScale:.018});
+const sauce=mat(0xaa361c,.56);
+const pep=mat(0xf6c289,.49,0,{map:pepperoniTexture,bumpMap:pepperoniTexture,bumpScale:.013});
+const cheeseBrown=mat(0x9b5b20,.57);
+const pepperoni=new T.LatheGeometry([
+  [0,-.013],[.111,-.013],[.130,-.009],[.143,.007],[.145,.021],[.135,.031],
+  [.123,.023],[.111,.012],[.060,.001],[0,-.003],
+].map(([r,y])=>new T.Vector2(r,y)),56);
+const pepPos=pepperoni.attributes.position;
+for(let i=0;i<pepPos.count;i++){
+  const x=pepPos.getX(i),z=pepPos.getZ(i),a=Math.atan2(z,x);
+  const scallop=.96+.048*Math.sin(a*7)+.033*Math.cos(a*11);
+  pepPos.setXYZ(i,x*scallop,pepPos.getY(i)+.004*Math.sin(a*5)*Math.hypot(x,z)/.145,z*scallop);
+}
+pepperoni.computeVertexNormals();
+topUv(pepperoni,.15,.15);
 const pizzaProfiles=[
   {material:crust,lift:.007,depth:.075,bevel:.034,back:.97,tip:1.04},
   {material:sauce,lift:.094,depth:.013,bevel:.012,back:.77,tip:.97},
@@ -169,30 +209,35 @@ const slices=[false,true].map(half=>pizzaProfiles.map(layer=>{
   });
   geometry.rotateX(-Math.PI/2);
   geometry.translate(0,layer.lift,0);
+  const p=geometry.attributes.position;
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+    const wrinkle=Math.sin(x*22+z*13)*Math.sin(z*16-x*10);
+    p.setXYZ(i,x+.009*Math.sin(z*14),y+.008*wrinkle,z+.006*Math.cos(x*17));
+  }
   topUv(geometry);
   return geometry;
 }));
 
-function pizzaModel(g,half){
-  pizzaProfiles.forEach(({material},i)=>mesh(g,slices[Number(half)][i],material));
+function pizzaModel(g,half,heated=false){
+  const molten=heated?cheese.clone():cheese;
+  pizzaProfiles.forEach(({material},i)=>mesh(g,slices[Number(half)][i],i===2?molten:material));
+  if(heated)g.userData.cheese=molten;
   const crustRim=[];
   for(let i=0;i<=24;i++){
     const p=(i/24-.5)*2;
-    if(!half||p>=0)crustRim.push(V(p*.68,.104+.018*Math.sin(p*14),-1.11+.17*p*p));
+    if(!half||p>=0)crustRim.push(V(p*.68,.104+.019*Math.sin(p*14)+.008*Math.cos(p*33),-1.11+.17*p*p+.014*Math.sin(p*23)));
   }
   path(g,crustRim,.096,crust,48);
   const r=rng(54);
   const spots=[[.41,-.65],[-.34,-.58],[.09,-.42],[-.21,-.15],[.21,.04],[.06,.40]];
-  const pepperoniGeo=new T.CylinderGeometry(.137,.142,.019,44);
-  topUv(pepperoniGeo,.15,.15);
-  const oil=mat(0xf8a15c,.18,0);
+  const oil=mat(0xfac37d,.22,0);
   for(const [x,z] of spots){
     if(half&&x<.14)continue;
     const g2=group(g,x,.162,z);
     g2.rotation.set((r()-.5)*.11,r()*6.28,(r()-.5)*.085);
-    mesh(g2,pepperoniGeo,pep);
-    const lip=ring(g2,.137,.009,pepperoniEdge,0,.011,0);
-    lip.rotation.x=-Math.PI/2;
+    g2.scale.set(.93+r()*.20,.76+r()*.22,.91+r()*.19);
+    mesh(g2,pepperoni,pep);
     for(let i=0;i<3;i++){
       const a=r()*6.28,dist=r()*.106;
       ell(g2,Math.cos(a)*dist,.011,Math.sin(a)*dist,.012,.003,.008,oil);
@@ -201,12 +246,12 @@ function pizzaModel(g,half){
   for(let i=0;i<90;i++){
     const z=-.87+r()*1.68,x=(r()-.5)*(.91-z*.76);
     if((half&&x<.022)||Math.abs(x)>.61||spots.some(([sx,sz])=>Math.hypot(sx-x,sz-z)<.15))continue;
-    const bub=ell(g,x,.144,z,.007+r()*.025,.006+r()*.012,.008+r()*.029,i%7===0?cheeseBrown:cheese);
+    const bub=ell(g,x,.144,z,.007+r()*.025,.006+r()*.012,.008+r()*.029,i%7===0?cheeseBrown:molten);
     bub.rotation.y=r()*6.28;
   }
 }
-export function pizza(parent,x=0,y=0,z=0,scale=1){
-  const g=group(parent,x,y,z);g.scale.setScalar(scale);pizzaModel(g,false);return g;
+export function pizza(parent,x=0,y=0,z=0,scale=1,heated=false){
+  const g=group(parent,x,y,z);g.scale.setScalar(scale);pizzaModel(g,false,heated);return g;
 }
 
 // The flat face of the cross-section shades the microwave absorption or temperature by depth.
@@ -307,6 +352,33 @@ export function microwave(parent,{shell=true,door=false,plateOn=true,cut=false}=
   }
   return {g,hinge,button,plate:plateOn?plate(g):null};
 }
+// The stamped cavity trim follows the existing appliance dimensions so the
+// interior camera can use the same microwave and turntable as the kitchen.
+export function detailCavity(g){
+  const enamel=mat(0x687987,.30,.57,{map:brushed});
+  const inset=mat(0x1e2b35,.50,.30);
+  const lens=mat(0xfde5b7,.31,.05,{emissive:0xffb767,emissiveIntensity:1.55});
+  box(g,3.015,1.66,.035,enamel,-.40,1.02,-.995,.095);
+  box(g,.029,1.63,1.99,enamel,-1.908,1.015,.043,.075);
+  box(g,.026,1.64,1.99,enamel,1.123,1.02,.043,.075);
+  box(g,2.88,.023,1.91,enamel,-.414,1.86,.02,.063);
+  for(const x of [-1.745,.952]){
+    for(const y of [.365,1.64]){
+      const head=cyl(g,.027,.027,.013,stainless,x,y,-.974,20);
+      head.rotation.x=Math.PI/2;
+      box(g,.030,.005,.006,inset,x,y,-.964,.001).rotation.z=.73;
+    }
+  }
+  for(let i=0;i<13;i++)for(let row=0;row<3;row++){
+    const x=-1.52+i*.074,y=1.43+row*.069;
+    const vent=cyl(g,.012,.014,.006,inset,x,y,-.974,12);
+    vent.rotation.x=Math.PI/2;
+  }
+  box(g,.56,.14,.026,inset,.58,1.63,-.966,.024);
+  box(g,.505,.101,.019,lens,.58,1.63,-.943,.022);
+  for(let i=0;i<8;i++)box(g,.006,.094,.007,enamel,.369+i*.059,1.63,-.929,.002);
+}
+
 export function magnetron(parent,{open=false}={}){
   const g=group(parent);
   const aluminum=mat(0xc3d0db,.32,.72,{map:brushed});

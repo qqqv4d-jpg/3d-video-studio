@@ -16,7 +16,7 @@ duration = 35
 
 sys.path.insert(0, str(studio / "engine/audio"))
 import mix
-from dsp import SR, fades, ns
+from dsp import SR, bp, fades, ns
 
 
 def ceramic_touch(random):
@@ -39,8 +39,31 @@ def microwave_motor(duration, random):
     return fades(buzz * flutter, .18, .45)
 
 
+def sizzle_pop(random, duration=.087):
+    t = np.arange(ns(duration)) / SR
+    a = bp(random.standard_normal(len(t)), 1250, 7300) * np.exp(-t * 118)
+    b = bp(random.standard_normal(len(t)), 380, 2100) * np.exp(-t * 67)
+    return fades(a * .58 + b * .44, .0011, .013)
+
+
+def cheese_sizzle(random, duration=1.21):
+    t = np.arange(ns(duration)) / SR
+    air = bp(random.standard_normal(len(t)), 1200, 8500)
+    flutter = .48 + .27 * np.sin(t * 67) + .18 * np.sin(t * 119)
+    x = air * flutter * (.08 + .32 * t / duration)
+    count = 36
+    for i in range(count):
+        start = ns((duration - .03) * (i + random.uniform(.05, .95)) / count)
+        pop = sizzle_pop(random, random.uniform(.018, .054)) * random.uniform(.12, .58)
+        n = min(len(pop), len(x) - start)
+        x[start:start + n] += pop[:n]
+    return fades(x, .12, .19)
+
+
 mix.L.SOUNDS["ceramic_touch"] = (ceramic_touch, -8, "event")
 mix.L.SOUNDS["microwave_motor"] = (microwave_motor, -29, "bed")
+mix.L.SOUNDS["cheese_sizzle"] = (cheese_sizzle, -6, "event")
+mix.L.SOUNDS["sizzle_pop"] = (sizzle_pop, -4, "event")
 
 subprocess.run(
     ["ffmpeg", "-v", "error", "-y", "-i", str(audio / "voiceover.mp3"),
@@ -83,7 +106,12 @@ cues = {
         cue(9, .32, "pop", -2),
         cue(9, .64, "pop", -6, -.35),
         cue(9, .96, "pop", -6, .35),
-        cue(10, .12, "whoosh", -2, 0, dur=.63),
+        cue(10, .14, "cheese_sizzle", 2),
+        cue(10, .39, "sizzle_pop", 0, -.26),
+        cue(10, .62, "sizzle_pop", -1, .13),
+        cue(10, .82, "sizzle_pop", 1, -.18),
+        cue(10, 1.07, "sizzle_pop", 0, .28),
+        cue(11, .0, "cheese_sizzle", -7, .05, duration=.60),
         cue(11, .26, "camera_beep", -3, -.29, n=2, f=1160.0),
         cue(12, .13, "whoosh_soft", 2),
         cue(13, .14, "whoosh", -5, .25, dur=.71),
@@ -96,7 +124,7 @@ cues = {
         {"t0": 2.33, "t1": 14.7, "kind": "microwave_motor", "gain": -5},
     ],
     "music": {
-        "bpm": 111, "seed": 229, "gain": -5,
+        "bpm": 111, "seed": 229, "gain": -11,
         "acts": [
             {"t0": 0, "t1": 14.8, "mood": "day"},
             {"t0": 14.8, "t1": 24.1, "mood": "night"},

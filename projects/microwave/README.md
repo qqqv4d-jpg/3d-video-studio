@@ -9,9 +9,12 @@ From the repository root with the studio's Node and Python dependencies installe
 ```sh
 kit/.venv/bin/python projects/microwave/prepare_audio.py
 node engine/film.mjs render projects/microwave projects/microwave/picture.mp4 0 35
+python3 projects/microwave/background_grade.py > /tmp/microwave-sky.cube
 ffmpeg -i projects/microwave/picture.mp4 -i projects/microwave/audio/mix.wav \
-  -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 256k -movflags +faststart \
-  projects/microwave/How-a-Microwave-Works.mp4
+  -vf "format=rgb24,lut3d=/tmp/microwave-sky.cube,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p" \
+  -map 0:v:0 -map 1:a:0 -c:v libx264 -crf 15 -preset veryfast \
+  -colorspace bt709 -color_primaries bt709 -color_trc bt709 \
+  -c:a aac -b:a 256k -movflags +faststart projects/microwave/How-a-Microwave-Works.mp4
 ```
 
 The picture is rendered natively at 1080 × 1920 and 30 fps. Blue field traces, moving electrons and molecules, and false-color thermal sections are schematic views.

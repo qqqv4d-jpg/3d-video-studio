@@ -5,7 +5,7 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import {
   V, lerp, clamp, smooth, rng, mat, glow, group, mesh, box, ell, cyl, rod,
   path, ring, edgeBox, texture, stainless, graphite, ceramic, pizza,
-  pizzaSection, microwave, magnetron
+  pizzaSection, microwave, detailCavity, magnetron
 } from './models.js';
 
 const W=1080,H=1920,FPS=30;
@@ -315,16 +315,144 @@ function waveguide(){
   }};
 }
 
+const vaporPlane=new T.PlaneGeometry(1,1);
+const vaporVertex=`
+  varying vec2 uvHere;
+  void main(){
+    uvHere=uv;
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+  }`;
+const vaporFragment=`
+  uniform float age, density, phase;
+  varying vec2 uvHere;
+  float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+  float grain(vec2 p){
+    vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+    return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),
+      mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);
+  }
+  void main(){
+    vec2 p=uvHere*2.-1.;
+    vec2 q=vec2(p.x*3.+phase,p.y*3.4-age*2.9);
+    float curl=(grain(q*1.14)-.5)*.49+sin(p.y*4.+age*4.+phase)*.22;
+    float plume=p.x-curl;
+    float n=.62*grain(q)+.26*grain(q*2.16)+.12*grain(q*4.06);
+    float side=1.-smoothstep(.07,.89,abs(plume));
+    float cap=smoothstep(-1.,-.51,p.y)*(1.-smoothstep(.47,1.,p.y));
+    float a=side*cap*smoothstep(.22,.75,n)*density;
+    gl_FragColor=vec4(mix(vec3(.77,.84,.91),vec3(1.,.959,.86),n),a);
+  }`;
+function pizzaSteam(s,food,{count=9,strength=1}={}){
+  const r=rng(613);
+  const wisps=Array.from({length:count},(_,i)=>{
+    const material=new T.ShaderMaterial({
+      vertexShader:vaporVertex,fragmentShader:vaporFragment,
+      transparent:true,depthWrite:false,
+      uniforms:{age:{value:0},density:{value:0},phase:{value:r()*35}}
+    });
+    const sprite=mesh(s,vaporPlane,material);
+    const z=lerp(-.68,.37,r());
+    const from=V((r()-.5)*(.62-z*.46),.175,z);
+    return {sprite,from,phase:i/count,drift:(r()-.35)*.38};
+  });
+  const point=V(0,0,0);
+  return (t,heat)=>{
+    food.updateWorldMatrix(true,false);
+    for(const {sprite,from,phase,drift} of wisps){
+      const p=(phase+t*.98)%1;
+      point.copy(from).applyMatrix4(food.matrixWorld);
+      const curl=Math.sin(p*7+phase*13)*.11*p;
+      sprite.position.copy(point).add(V(curl+drift*p*p,.035+p*.98,p*.14));
+      sprite.quaternion.copy(camera.quaternion);
+      sprite.rotateZ(curl*.95+drift*.35);
+      sprite.scale.set(.20+p*.56,.22+p*.62,1);
+      sprite.material.uniforms.age.value=p;
+      sprite.material.uniforms.density.value=strength*heat*smooth(p/.23)*smooth((1-p)/.31);
+    }
+  };
+}
+
+function heatingShot(){
+  const s=new T.Scene();
+  s.background=new T.Color(0x171f29);
+  s.environment=environment;
+  s.environmentIntensity=.39;
+  s.add(new T.HemisphereLight(0xffead1,0x535f70,.85));
+  const appliance=microwave(s,{shell:false});
+  detailCavity(appliance.g);
+  const food=pizza(appliance.plate,0,.039,-.015,.78,true);
+  food.rotation.y=-.31;
+  const cheeseMaterial=food.userData.cheese;
+  const coolColor=new T.Color(0xe4ddca);
+  const hotColor=new T.Color(0xffdfa0);
+  const lamp=new T.PointLight(0xffc387,9.2,5,2);
+  lamp.position.set(.56,1.57,-.79);
+  s.add(lamp);
+  const fill=new T.DirectionalLight(0xb7d8ff,1.10);
+  fill.position.set(-1.6,2.1,3.3);
+  s.add(fill);
+  const cheeseLight=new T.PointLight(0xffdca9,3.2,3,2);
+  cheeseLight.position.set(-.6,.89,.73);
+  s.add(cheeseLight);
+  contact(food,0,-.026,0,1.42,1.95);
+  const steam=pizzaSteam(s,food,{count:13,strength:.78});
+  const condensation=mat(0xc0ccd6,.18,.18,{transparent:true,opacity:0,depthWrite:false});
+  const beadRandom=rng(404);
+  for(let i=0;i<48;i++){
+    const x=-1.05+beadRandom()*1.95,y=.75+beadRandom()*.69;
+    const size=.004+beadRandom()*.007;
+    ell(s,x,y,-.968,size,size*(.85+beadRandom()*.74),size*.50,condensation);
+  }
+  const glaze=mat(0xe4a25a,.17,0,{transparent:true,opacity:.65,depthWrite:false});
+  const crackle=mat(0xffde9d,.19);
+  const r=rng(232);
+  const grease=[];
+  for(let i=0;i<33;i++){
+    const z=-.65+r()*1.20,x=(r()-.5)*(.77-z*.59);
+    const drop=ell(food,x,.144,z,.013,.004,.013,glaze);
+    grease.push({drop,size:.007+r()*.017,when:.08+r()*.55});
+  }
+  const bubbles=[
+    [-.18,.13,.39],[.085,-.25,.62],[-.20,-.42,.82],[.18,.17,1.07],
+  ].map(([x,z,burst])=>({drop:ell(food,x,.145,z,.029,.008,.024,crackle),burst}));
+  return {s,update(t,u){
+    const heat=smooth(u/.86);
+    appliance.plate.rotation.y=lerp(.10,-.58,u);
+    cheeseMaterial.roughness=lerp(.59,.31,heat);
+    cheeseMaterial.color.copy(coolColor).lerp(hotColor,heat);
+    cheeseLight.intensity=lerp(2.4,4.25,heat);
+    condensation.opacity=.39*smooth((u-.22)/.6);
+    grease.forEach(({drop,size,when})=>{
+      const oil=smooth((u-when)/.28);
+      drop.visible=oil>.01;
+      drop.scale.set(size*(.6+oil),size*.29*oil,size*(.85+oil*.3));
+    });
+    bubbles.forEach(({drop,burst})=>{
+      const p=clamp((t-(burst-.21))/.21);
+      const rise=t<burst?Math.sin(p*Math.PI*.5):1-smooth((t-burst)/.064);
+      drop.visible=rise>.02;
+      drop.scale.set(.026+.017*rise,.004+.030*rise,.022+.011*rise);
+      drop.position.y=.142+.015*rise;
+    });
+    cam(u,[.42,1.10,3.67],[-.54,.79,3.06],[-.32,.56,-.11],[-.34,.58,-.16]);
+    steam(t,heat);
+  }};
+}
+
 function ovenShot(mode){
   const s=stage(true,-1.06);
   const a=microwave(s,{shell:false,cut:true});
   a.g.position.set(.20,-.76,0);
   const food=pizza(a.plate,mode==='spin'?.32:0,.046,-.04,mode==='spin'?.60:.74);
   contact(s,.10,-1.045,0,4.8,2.7);
+  const steam=mode==='reflect'?null:pizzaSteam(s,food,{count:6,strength:.20});
   const waveUpdates=[];
   const pattern=group(a.g,-.37,.223,0);
   const spots=[];
   if(mode==='reflect'){
+    const ghost=new T.MeshStandardMaterial({color:0x97bdd3,metalness:.34,roughness:.36,transparent:true,opacity:.22,depthWrite:false});
+    box(a.g,.036,1.76,2.1,ghost,1.18,1.02,0);
+    edgeBox(a.g,.036,1.76,2.1,0x7094ad,1.18,1.02,0,.68);
     const points=[[1.03,1.54,-.69],[-1.88,1.23,.50],[.96,.97,.74],[-1.52,.59,-1.00],[.64,.42,.49]];
     for(let i=0;i<points.length-1;i++){
       waveUpdates.push(wave(a.g,points[i],points[i+1],{count:5,amplitude:.105,speed:1}));
@@ -371,6 +499,7 @@ function ovenShot(mode){
         food.rotation.y=.27;
         cam(u,[3.5,6.20,7.5],[1.48,6.70,6.80],[-.15,-.13,0],[-.14,-.16,.03]);
       }else cam(u,[-2.2,5.65,8.65],[.27,5.0,7.68],[-.15,-.16,.0],[-.15,-.09,.03]);
+      steam(t,1);
     }
   }};
 }
@@ -445,7 +574,7 @@ function molecules(mode){
 
 function sectionShot(mode){
   const s=stage(true,-1.22);
-  const model=pizzaSection(s,{warm:0,depth:0,conduct:1,frozen:2}[mode]);
+  const model=pizzaSection(s,{depth:0,conduct:1,frozen:2}[mode]);
   model.g.position.y=-.19;
   contact(s,0,-1.21,0,4.75,2.25);
   const streams=[];
@@ -456,13 +585,10 @@ function sectionShot(mode){
       streams.push(wave(s,[x*2.13,y*1.01,.22],[x*1.30,y*.25-.08,.25],{count:5,amplitude:.054,fadeDepth:true}));
     }
   }
-  const hot=new T.SpriteMaterial({map:auraMap,color:orange,transparent:true,opacity:.64,depthWrite:false,blending:T.AdditiveBlending});
-  const cold=new T.SpriteMaterial({map:auraMap,color:blue,transparent:true,opacity:.65,depthWrite:false,blending:T.AdditiveBlending});
-  const fire=[],snow=[];
+  const steam=pizzaSteam(s,model.g,{count:7,strength:.22});
+  const cold=new T.SpriteMaterial({map:auraMap,color:blue,transparent:true,opacity:.40,depthWrite:false,blending:T.AdditiveBlending});
+  const snow=[];
   const r=rng(733);
-  for(let i=0;i<22;i++){
-    const o=new T.Sprite(hot);s.add(o);fire.push({o,x:(r()-.5)*3.02,ph:r(),z:(r()-.5)*.9});
-  }
   if(mode==='frozen'){
     const ice=mat(0x97e5ff,.2,.17,{emissive:0x104770,emissiveIntensity:.3});
     for(let i=0;i<25;i++){
@@ -479,21 +605,10 @@ function sectionShot(mode){
       const a=i/10*Math.PI*2;flow.push({a,arrow:arrow(model.g,.35,0xffedb5)});
     }
   }
-  if(mode==='warm'){
-    const plateBase=cyl(s,2.18,2.05,.113,ceramic,0,-.304,-.30);
-    plateBase.receiveShadow=true;
-    const stripe=ring(s,2,.014,mat(0x70b6a8,.32),0,-.241,-.30);stripe.rotation.x=-Math.PI/2;
-  }
   return {s,update(t,u){
     model.interior.uniforms.time.value=t;
     model.interior.uniforms.progress.value=u;
-    model.g.rotation.y=mode==='warm'?lerp(-.36,.16,u):lerp(-.16,.15,u);
-    fire.forEach(({o,x,ph,z},i)=>{
-      const p=(ph+t*(mode==='frozen'?.42:.66))%1;
-      o.position.set(x+.13*Math.sin(p*5+i),.21+.22*(1-Math.abs(x)/1.8)+p*.86,z);
-      const size=.13+p*.51;o.scale.set(size,size*1.9,1);
-    });
-    hot.opacity=mode==='depth'?.20:mode==='conduct'?.34:.53;
+    model.g.rotation.y=lerp(-.16,.15,u);
     snow.forEach(({o,x,ph,z},i)=>{
       const p=(ph+t*.40)%1;o.position.set(x*.40+.19*Math.sin(p*5+i),-.34+p*.40,z);
       const k=.14+.25*p;o.scale.set(k,k,1);
@@ -505,15 +620,16 @@ function sectionShot(mode){
       o.position.set(x*p,.105+y*p,.095);
       o.rotation.z=Math.atan2(-y,-x)-Math.PI/2;
     });
-    if(mode==='frozen')cam(u,[.80,2.05,8.75],[-.50,1.02,8.16],[0,-.02,-.40],[0,-.04,-.15]);
+    if(mode==='frozen')cam(u,[.80,2.05,9.12],[-.45,1.02,8.65],[0,-.02,-.40],[0,-.04,-.15]);
     else cam(u,[1.34,3.43,9.5],[-.68,2.47,8.45],[0,.0,-.32],[0,.02,-.30]);
+    steam(t,mode==='depth'?.49:.88);
   }};
 }
 
 const factories={
   kitchen,source,electrons:()=>magnetronShot('electrons'),generate:()=>magnetronShot('generate'),
   guide:waveguide,reflect:()=>ovenShot('reflect'),flip:()=>molecules('flip'),turn:()=>molecules('turn'),
-  transfer:()=>molecules('transfer'),warm:()=>sectionShot('warm'),spots:()=>ovenShot('spots'),
+  transfer:()=>molecules('transfer'),warm:heatingShot,spots:()=>ovenShot('spots'),
   spin:()=>ovenShot('spin'),depth:()=>sectionShot('depth'),conduct:()=>sectionShot('conduct'),
   frozen:()=>sectionShot('frozen')
 };
