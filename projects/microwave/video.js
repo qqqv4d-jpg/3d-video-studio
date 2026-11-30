@@ -9,9 +9,9 @@ import {
 } from './models.js';
 
 const W=1080,H=1920,FPS=30;
-const timeline=await fetch('./timeline.json').then(r=>r.json());
-const starts=timeline.map(row=>Math.round(row[0]/.90*FPS));
-const end=35*FPS;
+const {shots:timeline,tempo,duration}=await fetch('./timeline.json').then(r=>r.json());
+const starts=timeline.map(row=>Math.round(row[0]/tempo*FPS));
+const end=Math.round(duration*FPS);
 const renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:false,powerPreference:'high-performance'});
 renderer.setSize(W,H,false);
 renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -102,10 +102,27 @@ function stage(tech=true,floor=-1.52,shadow=false) {
   }
   return s;
 }
-function cam(u,from,to,lookFrom=[0,0,0],lookTo=lookFrom){
-  camera.position.set(...from).lerp(V(...to),u);
-  cameraTarget.set(...lookFrom).lerp(V(...lookTo),u);
-  camera.lookAt(cameraTarget);
+const cameraUp=V(0,1,0);
+function cameraPace(u){
+  return .48*u+.52*(1-(1-u)**2.4);
+}
+function movingCamera(u,target,direction,strength=1){
+  const progress=cameraPace(u);
+  const orbit=direction*strength*lerp(.18,-.045,progress);
+  const distance=lerp(1+.19*strength,1,progress);
+  camera.position.sub(target).applyAxisAngle(cameraUp,orbit).multiplyScalar(distance).add(target);
+  camera.lookAt(target);
+  camera.rotateZ(direction*strength*lerp(-.025,.018,progress));
+}
+function cam(u,from,to,lookFrom=[0,0,0],lookTo=lookFrom,fov=40){
+  if(camera.fov!==fov){
+    camera.fov=fov;
+    camera.updateProjectionMatrix();
+  }
+  const progress=cameraPace(u);
+  camera.position.set(...from).lerp(V(...to),progress);
+  cameraTarget.set(...lookFrom).lerp(V(...lookTo),progress);
+  movingCamera(u,cameraTarget,Math.sign(from[0]-to[0])||1);
 }
 
 const fieldPale=glow(blueWhite);
@@ -211,17 +228,19 @@ function kitchen(){
     appliance.plate.position.y=.25+.10*(1-insert);
     plateShadow.position.z=lerp(.96,-1.03,insert);
     appliance.hinge.rotation.y=-1.98*(1-closing);
+    if(camera.fov!==40){camera.fov=40;camera.updateProjectionMatrix();}
     const focusOnSlice=1-smooth((u-.49)/.45);
     camera.position.set(
       lerp(1.63,1.54,u),
       lerp(3.60,2.48,u)+.52*(1-focusOnSlice),
       lerp(4.10,3.61,u)+5.04*(1-focusOnSlice)
     );
-    camera.lookAt(
+    cameraTarget.set(
       lerp(.02,-.29,focusOnSlice),
       lerp(1.30,.65,focusOnSlice),
       lerp(-.22,appliance.plate.position.z*.83-1.03,focusOnSlice)
     );
+    movingCamera(u,cameraTarget,1,.60);
   }};
 }
 
@@ -290,28 +309,40 @@ function magnetronShot(mode){
   }};
 }
 
+function ovenInterior(){
+  const s=new T.Scene();
+  s.background=new T.Color(0x171f29);
+  s.environment=environment;
+  s.environmentIntensity=.39;
+  s.add(new T.HemisphereLight(0xffead1,0x535f70,.85));
+  const appliance=microwave(s,{shell:false});
+  detailCavity(appliance.g);
+  const lamp=new T.PointLight(0xffc387,9.2,5,2);
+  lamp.position.set(.56,1.57,-.79);
+  s.add(lamp);
+  const fill=new T.DirectionalLight(0xb7d8ff,1.10);
+  fill.position.set(-1.6,2.1,3.3);
+  s.add(fill);
+  return {s,appliance};
+}
+
 function waveguide(){
-  const s=stage(true,-1.35);
-  const appliance=microwave(s,{shell:false,cut:true});
-  appliance.g.position.set(-.55,-.89,-.21);
+  const {s,appliance}=ovenInterior();
   pizza(appliance.plate,0,.047,0,.73);
-  const m=magnetron(s);m.g.position.set(1.30,.65,-.69);m.g.scale.setScalar(.49);
-  const g=group(s,.43,1.28,-.67);
-  box(g,1.77,.066,.60,stainless,0,-.22,0);
-  box(g,1.77,.53,.065,stainless,0,.02,-.30);
-  box(g,1.77,.062,.64,mat(0x6f96ac,.25,.5,{transparent:true,opacity:.24,depthWrite:false}),0,.28,0);
-  box(g,.066,.53,.63,stainless,.91,.02,0);
-  edgeBox(g,1.84,.55,.65,0x86b9c9,0,.024,0,.85);
-  box(g,.60,.48,.06,stainless,-1.20,-.26,-.30);
-  box(g,.055,.47,.60,stainless,-1.47,-.27,0);
-  edgeBox(g,.62,.48,.64,0x86b9c9,-1.19,-.25,0,.83);
-  const wav=wave(g,[.87,.02,.025],[-1.20,.02,.025],{amplitude:.14});
-  const drop=wave(g,[-1.21,.04,.03],[-1.21,-1.03,.05],{axis:'z',amplitude:.09,count:4});
-  const entrance=aura(s,-.78,.76,-.60,1.38,blue,.47);
-  contact(s,-.52,-1.34,0,5.3,3.3);
+  // A cut edge reveals the guide just above the cavity opening.
+  const g=group(s,.11,1.48,-.77);
+  box(g,1.55,.055,.43,stainless,.06,-.18,-.05);
+  box(g,1.55,.34,.044,stainless,.06,0,-.196);
+  box(g,.06,.34,.43,stainless,.84,0,-.05);
+  edgeBox(g,1.60,.36,.45,0x97bdd3,.06,0,-.04,.82);
+  box(g,.52,.33,.046,stainless,-.91,-.20,-.192);
+  edgeBox(g,.52,.36,.45,0x97bdd3,-.93,-.20,-.04,.74);
+  const wav=wave(g,[.79,.02,.025],[-.92,.02,.025],{amplitude:.10});
+  const drop=wave(g,[-.92,.03,.03],[-.92,-.88,.16],{axis:'z',amplitude:.074,count:5});
+  const entrance=aura(s,-.81,1.22,-.70,.57,blue,.47);
   return {s,update(t,u){
     wav(t);drop(t+.19);entrance.material.opacity=.18+.40*Math.sin(t*9)**2;
-    cam(u,[-1.78,4.44,10.98],[.36,3.17,8.70],[.08,.32,-.24],[-.40,.56,-.34]);
+    cam(u,[.55,1.35,3.85],[-.36,1.22,2.82],[-.31,.91,-.51],[-.47,.97,-.57],56);
   }};
 }
 
@@ -373,24 +404,12 @@ function pizzaSteam(s,food,{count=9,strength=1}={}){
 }
 
 function heatingShot(){
-  const s=new T.Scene();
-  s.background=new T.Color(0x171f29);
-  s.environment=environment;
-  s.environmentIntensity=.39;
-  s.add(new T.HemisphereLight(0xffead1,0x535f70,.85));
-  const appliance=microwave(s,{shell:false});
-  detailCavity(appliance.g);
+  const {s,appliance}=ovenInterior();
   const food=pizza(appliance.plate,0,.039,-.015,.78,true);
   food.rotation.y=-.31;
   const cheeseMaterial=food.userData.cheese;
   const coolColor=new T.Color(0xe4ddca);
   const hotColor=new T.Color(0xffdfa0);
-  const lamp=new T.PointLight(0xffc387,9.2,5,2);
-  lamp.position.set(.56,1.57,-.79);
-  s.add(lamp);
-  const fill=new T.DirectionalLight(0xb7d8ff,1.10);
-  fill.position.set(-1.6,2.1,3.3);
-  s.add(fill);
   const cheeseLight=new T.PointLight(0xffdca9,3.2,3,2);
   cheeseLight.position.set(-.6,.89,.73);
   s.add(cheeseLight);
@@ -415,6 +434,16 @@ function heatingShot(){
   const bubbles=[
     [-.18,.13,.39],[.085,-.25,.62],[-.20,-.42,.82],[.18,.17,1.07],
   ].map(([x,z,burst])=>({drop:ell(food,x,.145,z,.029,.008,.024,crackle),burst}));
+  const dripCheese=mat(0xffd77e,.29,0);
+  const drips=[
+    [.306,.38,.23],[.434,.12,.40],[.222,.62,.52],
+  ].map(([x,z,when])=>({
+    lip:ell(food,x,.13,z,.039,.014,.052,dripCheese),
+    strand:ell(food,x,.12,z,.039,.025,.041,dripCheese),
+    tip:ell(food,x-.021,.12,z,.031,.027,.039,dripCheese),
+    puddle:ell(food,x-.028,-.043,z,.040,.007,.044,dripCheese),
+    x,when,
+  }));
   return {s,update(t,u){
     const heat=smooth(u/.86);
     appliance.plate.rotation.y=lerp(.10,-.58,u);
@@ -434,26 +463,41 @@ function heatingShot(){
       drop.scale.set(.026+.017*rise,.004+.030*rise,.022+.011*rise);
       drop.position.y=.142+.015*rise;
     });
-    cam(u,[.42,1.10,3.67],[-.54,.79,3.06],[-.32,.56,-.11],[-.34,.58,-.16]);
-    steam(t,heat);
+    drips.forEach(({lip,strand,tip,puddle,x,when})=>{
+      const melt=smooth((u-when)/.28);
+      const spread=smooth((u-when-.24)/.28);
+      const edge=Math.sign(x);
+      const length=.014+.163*melt;
+      const bottom=.139-length;
+      lip.visible=melt>.005;
+      lip.position.x=x+edge*.022*melt;
+      lip.scale.set(.042+.018*melt,.014+.011*melt,.051);
+      strand.visible=melt>.005;
+      tip.visible=melt>.025;
+      puddle.visible=spread>.006;
+      strand.position.x=x+edge*(.013+.049*melt);
+      strand.position.y=.136-length*.47;
+      strand.rotation.z=edge*.26*melt;
+      strand.scale.set(lerp(.038,.027,melt),length*.60,.034);
+      tip.position.x=x+edge*(.011+.074*melt);
+      tip.position.y=bottom+.014;
+      tip.scale.set(.026+.017*melt,.027,.032+.012*melt);
+      puddle.position.x=x+edge*.093;
+      puddle.scale.set(.023+.080*spread,.006+.005*spread,.029+.067*spread);
+    });
+    cam(u,[.42,1.10,3.67],[-.47,.79,3.08],[-.32,.53,-.075],[-.34,.55,-.14]);
+    steam(t,smooth((t-.24)/.69)*heat);
   }};
 }
 
 function ovenShot(mode){
-  const s=stage(true,-1.06);
-  const a=microwave(s,{shell:false,cut:true});
-  a.g.position.set(.20,-.76,0);
+  const {s,appliance:a}=ovenInterior();
   const food=pizza(a.plate,mode==='spin'?.32:0,.046,-.04,mode==='spin'?.60:.74);
-  contact(s,.10,-1.045,0,4.8,2.7);
-  const steam=mode==='reflect'?null:pizzaSteam(s,food,{count:6,strength:.20});
   const waveUpdates=[];
   const pattern=group(a.g,-.37,.223,0);
   const spots=[];
   if(mode==='reflect'){
-    const ghost=new T.MeshStandardMaterial({color:0x97bdd3,metalness:.34,roughness:.36,transparent:true,opacity:.22,depthWrite:false});
-    box(a.g,.036,1.76,2.1,ghost,1.18,1.02,0);
-    edgeBox(a.g,.036,1.76,2.1,0x7094ad,1.18,1.02,0,.68);
-    const points=[[1.03,1.54,-.69],[-1.88,1.23,.50],[.96,.97,.74],[-1.52,.59,-1.00],[.64,.42,.49]];
+    const points=[[1.03,1.53,-.69],[-1.88,1.20,-.20],[1.10,.98,.14],[-1.44,.63,-.966],[.44,.42,.49]];
     for(let i=0;i<points.length-1;i++){
       waveUpdates.push(wave(a.g,points[i],points[i+1],{count:5,amplitude:.105,speed:1}));
       if(i){
@@ -488,7 +532,7 @@ function ovenShot(mode){
         const k=.3+.7*Math.sin(t*7-i*1.5)**8;
         gl.material.opacity=k*.75;spark.scale.setScalar(.026+k*.039);
       });
-      cam(u,[.68,2.97,10.5],[-1.25,2.52,7.75],[-.24,.10,.04],[-.17,.23,.02]);
+      cam(u,[.62,1.34,3.95],[-.64,1.08,3.30],[-.28,.82,-.25],[-.32,.76,-.10],61);
     }else{
       spots.forEach(([ground,light],i)=>{
         ground.material.opacity=.53+.18*Math.sin(t*6+i)**2;
@@ -497,9 +541,8 @@ function ovenShot(mode){
       if(mode==='spin'){
         a.plate.rotation.y=-u*Math.PI*1.76;
         food.rotation.y=.27;
-        cam(u,[3.5,6.20,7.5],[1.48,6.70,6.80],[-.15,-.13,0],[-.14,-.16,.03]);
-      }else cam(u,[-2.2,5.65,8.65],[.27,5.0,7.68],[-.15,-.16,.0],[-.15,-.09,.03]);
-      steam(t,1);
+        cam(u,[.64,1.78,3.42],[-.60,1.67,2.81],[-.36,.40,-.03],[-.30,.38,-.04],55);
+      }else cam(u,[-.69,1.53,3.89],[.49,1.40,3.23],[-.34,.63,-.09],[-.28,.62,-.13],58);
     }
   }};
 }
@@ -516,21 +559,26 @@ function water(parent,x,y,z,scale=1){
   return g;
 }
 function molecules(mode){
-  const s=stage(true,-2.10);
+  const {s,appliance}=ovenInterior();
+  const slice=pizza(appliance.plate,0,.039,-.045,.76);
+  slice.rotation.y=-.26;
+  // Molecules are a magnified view anchored above the surface of the same slice.
+  const magnified=group(s,-.35,.76,.19);
+  magnified.scale.setScalar(.32);
   const r=rng(mode==='transfer'?115:218);
   const positions=[];
   if(mode==='turn')positions.push([0,0,.42],[-1.37,-.58,-.54],[1.36,.71,-.56],[1.44,-.65,-.61],[-1.50,.79,-.67]);
   else for(let j=0;j<3;j++)for(let i=0;i<4;i++)
     positions.push([(i-1.5)*1.06+(r()-.5)*.24,(j-1)*.84+(r()-.5)*.22,(r()-.48)*.8]);
   const mols=positions.map(([x,y,z],i)=>{
-    const g=water(s,x,y,z,mode==='turn'&&i===0?2.05:.92);
+    const g=water(magnified,x,y,z,mode==='turn'&&i===0?2.05:.92);
     return {g,x,y,z,ph:r()*6.28,dist:Math.hypot(x,y)};
   });
   const arrows=[];
   if(mode!=='transfer'){
     const xList=mode==='flip'?[-1.45,-.48,.48,1.45]:[-1.57,1.57];
     for(const x of xList){
-      const o=arrow(s,mode==='flip'?1.55:1.08,blue);
+      const o=arrow(magnified,mode==='flip'?1.55:1.08,blue);
       o.position.set(x,mode==='flip'?.04:.02,mode==='flip'?1.15:.57);
       arrows.push(o);
     }
@@ -538,10 +586,10 @@ function molecules(mode){
   const pulses=[];
   if(mode==='transfer'){
     for(let i=0;i<4;i++){
-      pulses.push(ring(s,.36,.025,glow(orange,.70),0,0,.29));
+      pulses.push(ring(magnified,.36,.025,glow(orange,.70),0,0,.29));
     }
   }
-  const spark=aura(s,0,0,.11,1.7,mode==='transfer'?orange:blue,.45);
+  const spark=aura(magnified,0,0,.11,1.7,mode==='transfer'?orange:blue,.45);
   return {s,update(t,u){
     const field=Math.tanh(2.8*Math.sin(t*8.6+.7));
     mols.forEach(({g,x,y,z,ph,dist},i)=>{
@@ -567,36 +615,32 @@ function molecules(mode){
       o.scale.setScalar(.48+6.6*p);o.material.opacity=(1-p)**2*.81;
     });
     spark.material.opacity=.25+.18*Math.sin(t*8.6)**2;
-    if(mode==='turn')cam(u,[1.34,1.15,8.80],[-.65,.85,7.72],[0,.07,0],[0,.12,.11]);
-    else cam(u,[.98,1.25,10.15],[-1.15,1.62,8.82],[0,.04,0],[0,.09,0]);
+    if(mode==='turn')cam(u,[-.14,1.12,2.94],[-.71,.98,2.63],[-.35,.63,.03],[-.35,.63,.11]);
+    else if(mode==='transfer')cam(u,[-.55,1.21,3.36],[.05,1.16,2.91],[-.35,.64,-.03],[-.35,.64,.06],45);
+    else cam(u,[.36,1.32,3.45],[-.22,1.19,3.01],[-.35,.64,-.06],[-.35,.64,.05],45);
   }};
 }
 
 function sectionShot(mode){
-  const s=stage(true,-1.22);
-  const model=pizzaSection(s,{depth:0,conduct:1,frozen:2}[mode]);
+  const {s,appliance}=ovenInterior();
+  const cutaway=group(appliance.plate,0,.157,.02);
+  cutaway.scale.setScalar(.54);
+  const model=pizzaSection(cutaway,{depth:0,conduct:1,frozen:2}[mode]);
   model.g.position.y=-.19;
-  contact(s,0,-1.21,0,4.75,2.25);
   const streams=[];
   if(mode==='depth'){
     for(let i=0;i<5;i++){
       const a=.27+i*.555;
       const x=Math.cos(a),y=Math.sin(a);
-      streams.push(wave(s,[x*2.13,y*1.01,.22],[x*1.30,y*.25-.08,.25],{count:5,amplitude:.054,fadeDepth:true}));
+      streams.push(wave(cutaway,[x*2.13,y*1.01,.22],[x*1.30,y*.25-.08,.25],{count:5,amplitude:.054,fadeDepth:true}));
     }
   }
-  const steam=pizzaSteam(s,model.g,{count:7,strength:.22});
-  const cold=new T.SpriteMaterial({map:auraMap,color:blue,transparent:true,opacity:.40,depthWrite:false,blending:T.AdditiveBlending});
-  const snow=[];
   const r=rng(733);
   if(mode==='frozen'){
     const ice=mat(0x97e5ff,.2,.17,{emissive:0x104770,emissiveIntensity:.3});
     for(let i=0;i<25;i++){
       const o=mesh(model.g,new T.OctahedronGeometry(.075+r()*.079),ice,(r()-.5)*1.14,.11+(r()-.5)*.12,.038+r()*.043);
       o.scale.set(.42+r()*.31,.40+r()*.44,.17);o.rotation.z=r()*Math.PI;
-    }
-    for(let i=0;i<13;i++){
-      const o=new T.Sprite(cold);s.add(o);snow.push({o,x:(r()-.5)*2.1,ph:r(),z:.28+r()*.49});
     }
   }
   const flow=[];
@@ -609,10 +653,6 @@ function sectionShot(mode){
     model.interior.uniforms.time.value=t;
     model.interior.uniforms.progress.value=u;
     model.g.rotation.y=lerp(-.16,.15,u);
-    snow.forEach(({o,x,ph,z},i)=>{
-      const p=(ph+t*.40)%1;o.position.set(x*.40+.19*Math.sin(p*5+i),-.34+p*.40,z);
-      const k=.14+.25*p;o.scale.set(k,k,1);
-    });
     streams.forEach((fn,i)=>fn(t+i*.12));
     flow.forEach(({a,arrow:o},i)=>{
       const p=.22+.64*(1-((u*.75+i*.045)%1));
@@ -620,9 +660,9 @@ function sectionShot(mode){
       o.position.set(x*p,.105+y*p,.095);
       o.rotation.z=Math.atan2(-y,-x)-Math.PI/2;
     });
-    if(mode==='frozen')cam(u,[.80,2.05,9.12],[-.45,1.02,8.65],[0,-.02,-.40],[0,-.04,-.15]);
-    else cam(u,[1.34,3.43,9.5],[-.68,2.47,8.45],[0,.0,-.32],[0,.02,-.30]);
-    steam(t,mode==='depth'?.49:.88);
+    if(mode==='frozen')cam(u,[.18,.88,3.72],[-.57,.63,3.49],[-.34,.47,-.05],[-.33,.40,.01],49);
+    else if(mode==='conduct')cam(u,[-.62,.92,3.58],[.18,.79,3.27],[-.34,.45,0],[-.34,.43,.01],53);
+    else cam(u,[.40,1.20,3.87],[-.54,1.01,3.41],[-.34,.49,-.05],[-.34,.46,.03],53);
   }};
 }
 

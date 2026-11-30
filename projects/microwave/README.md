@@ -1,6 +1,6 @@
 # How does a microwave work?
 
-A 35-second vertical short synchronized to the supplied voiceover. The 15 shots are defined in `timeline.json` using the narration's original timestamps. Video and audio use the same 0.90× tempo so the finished cut is 35 seconds with the voice pitch preserved.
+A 35-second vertical short synchronized to the supplied voiceover. The 15 shots are defined in `timeline.json` using the narration's original timestamps. The tempo in that file applies to both the cut times and the voiceover. The updated recording plays at 1.044× speed with its pitch preserved.
 
 ## Render
 

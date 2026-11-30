@@ -9,10 +9,10 @@ import numpy as np
 project = Path(__file__).resolve().parent
 studio = project.parents[1]
 audio = project / "audio"
-timeline = json.loads((project / "timeline.json").read_text())
+timing = json.loads((project / "timeline.json").read_text())
 native_timing = json.loads((audio / "voice.words.json").read_text())
-tempo = 0.90
-duration = 35
+tempo = timing["tempo"]
+duration = timing["duration"]
 
 sys.path.insert(0, str(studio / "engine/audio"))
 import mix
@@ -76,17 +76,20 @@ words = [
 ]
 (audio / "vo.words.json").write_text(json.dumps(words, indent=2) + "\n")
 
+def shot_start(shot):
+    return round(timing["shots"][shot - 1][0] / tempo * 30) / 30
+
+
 def cue(shot, delay, name, gain=0, pan=0, **options):
-    start = round(timeline[shot - 1][0] / tempo * 30) / 30
-    return {"t": round(start + delay, 3), "name": name, "gain": gain, "pan": pan, "args": options}
+    return {"t": round(shot_start(shot) + delay, 3), "name": name, "gain": gain, "pan": pan, "args": options}
 
 cues = {
     "dur": duration,
     "events": [
         cue(1, .10, "whoosh", -4, -.16, dur=1.18),
-        cue(1, 1.40, "ceramic_touch", -2, -.09),
-        cue(1, 2.13, "car_door", -3, -.12),
-        cue(1, 2.23, "camera_beep", -3, .17, n=1, f=1470.0),
+        cue(1, 1.23, "ceramic_touch", -2, -.09),
+        cue(1, 1.87, "car_door", -3, -.12),
+        cue(1, 1.96, "camera_beep", -3, .17, n=1, f=1470.0),
         cue(2, .14, "whoosh", -2, .30, dur=.49),
         cue(2, .55, "rewind", -9, .20, dur=.37),
         cue(3, .1, "whoosh", -4, -.35, dur=.47),
@@ -106,29 +109,28 @@ cues = {
         cue(9, .32, "pop", -2),
         cue(9, .64, "pop", -6, -.35),
         cue(9, .96, "pop", -6, .35),
-        cue(10, .14, "cheese_sizzle", 2),
+        cue(10, .25, "cheese_sizzle", 2, duration=1.10),
         cue(10, .39, "sizzle_pop", 0, -.26),
         cue(10, .62, "sizzle_pop", -1, .13),
         cue(10, .82, "sizzle_pop", 1, -.18),
         cue(10, 1.07, "sizzle_pop", 0, .28),
-        cue(11, .0, "cheese_sizzle", -7, .05, duration=.60),
         cue(11, .26, "camera_beep", -3, -.29, n=2, f=1160.0),
         cue(12, .13, "whoosh_soft", 2),
         cue(13, .14, "whoosh", -5, .25, dur=.71),
         cue(14, .20, "whoosh", -4, 0, dur=.85),
         cue(15, .55, "glass_tinkle", -7),
-        cue(15, 2.04, "ding", -3),
+        cue(15, 1.77, "ding", -3),
     ],
     "beds": [
-        {"t0": 0, "t1": 2.4, "kind": "room", "gain": -4},
-        {"t0": 2.33, "t1": 14.7, "kind": "microwave_motor", "gain": -5},
+        {"t0": 0, "t1": shot_start(2), "kind": "room", "gain": -4},
+        {"t0": shot_start(2) + .03, "t1": shot_start(7) - .13, "kind": "microwave_motor", "gain": -5},
     ],
     "music": {
         "bpm": 111, "seed": 229, "gain": -11,
         "acts": [
-            {"t0": 0, "t1": 14.8, "mood": "day"},
-            {"t0": 14.8, "t1": 24.1, "mood": "night"},
-            {"t0": 24.1, "t1": 35, "mood": "day"},
+            {"t0": 0, "t1": shot_start(7), "mood": "day"},
+            {"t0": shot_start(7), "t1": shot_start(11), "mood": "night"},
+            {"t0": shot_start(11), "t1": duration, "mood": "day"},
         ],
     },
 }
