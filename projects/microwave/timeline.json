@@ -1,0 +1,17 @@
+[
+  [0, "How does a microwave heat your food?", "kitchen"],
+  [2.08, "Behind the wall, a magnetron switches on.", "source"],
+  [4.48, "Inside it, electrons sweep past tiny cavities.", "electrons"],
+  [7.52, "That generates microwaves.", "generate"],
+  [9.2, "A metal channel guides them into the oven.", "guide"],
+  [11.28, "The waves bounce off the metal walls.", "reflect"],
+  [13.36, "Inside the food, their electric field flips direction.", "flip"],
+  [16.08, "Water molecules try to turn with it.", "turn"],
+  [17.84, "That motion transfers energy to nearby molecules.", "transfer"],
+  [20.48, "And the food heats up.", "warm"],
+  [21.68, "But the waves create strong and weak spots.", "spots"],
+  [23.92, "The spinning plate moves food through both.", "spin"],
+  [25.68, "Microwaves only penetrate so far.", "depth"],
+  [27.52, "Heat then spreads deeper into the food.", "conduct"],
+  [29.44, "That’s why the middle can still be frozen.", "frozen"]
+]
